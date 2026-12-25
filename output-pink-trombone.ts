@@ -15,6 +15,29 @@ export interface Config {
 	destination?: AudioNode // Where the voice is heard; defaults to audioContext.destination
 }
 
+/**
+ * The tongue (index along the tract, diameter) of each vowel a lyric sings, in IPA: where Pink
+ * Trombone's own tract chart marks them (diameter = 2 + 1.5 × its radius), and the rest between.
+ */
+export const VOWEL_TONGUE: Readonly<Record<string, { index: number; diameter: number }>> = {
+	i: { index: 27.4, diameter: 2.32 },
+	ɪ: { index: 27, diameter: 2.98 },
+	e: { index: 23.5, diameter: 2.9 },
+	ɛ: { index: 20, diameter: 3.5 },
+	æ: { index: 15, diameter: 2.9 },
+	a: { index: 13, diameter: 2.4 },
+	ɑ: { index: 12.5, diameter: 2.2 },
+	ɔ: { index: 12, diameter: 2.05 },
+	o: { index: 17.7, diameter: 2.08 },
+	ʊ: { index: 21.5, diameter: 2.4 },
+	u: { index: 23, diameter: 2.15 },
+	ʌ: { index: 18.1, diameter: 2.56 },
+	ə: { index: 21, diameter: 2.9 },
+	ɜ: { index: 21, diameter: 2.9 }
+}
+/** How quickly the tongue moves to a new vowel, in seconds (the time constant of its glide). */
+const VOWEL_GLIDE = 0.02
+
 const DEFAULT_OPTIONS: Config = {
 	enabled: 1,
 	frequency: 100,
@@ -37,6 +60,9 @@ export default class OutputPinkTrombone extends EventTarget {
 	#audioContext: AudioContext | null = null
 	#activeNotes: Map<number, number> = new Map() // noteNumber -> frequency mapping
 	#isInitialized: boolean = false
+	/** A lyric's vowels (IPA), one a note, while it is sung. */
+	#vowels?: string[]
+	#vowelAt = 0
 	#output?: GainNode
 	get output() {
 		return this.#output
@@ -193,6 +219,38 @@ export default class OutputPinkTrombone extends EventTarget {
 	}
 
 	/**
+	 * Sing these vowels (IPA, such as a lyric input's syllables have), one a note, by moving the
+	 * tongue; past the last, it holds. Undefined goes back to each note's own colour. Nothing is
+	 * saved.
+	 */
+	singVowels(vowels: readonly string[] | undefined): void {
+		this.#vowels = vowels?.length ? [...vowels] : undefined
+		this.#vowelAt = 0
+	}
+
+	#shapeVowel(ipa: string): void {
+		const shape = VOWEL_TONGUE[ipa] ?? VOWEL_TONGUE["ə"]
+		const tongue = (this.#pinkTromboneElement as any)?.tongue as
+			| { index?: AudioParam; diameter?: AudioParam }
+			| undefined
+		const at = this.#audioContext?.currentTime ?? 0
+		for (const [param, value] of [
+			[tongue?.index, shape.index],
+			[tongue?.diameter, shape.diameter]
+		] as const) {
+			if (!param) {
+				continue
+			}
+			if (typeof param.setTargetAtTime === "function") {
+				param.cancelScheduledValues?.(at)
+				param.setTargetAtTime(value, at, VOWEL_GLIDE)
+			} else {
+				param.value = value
+			}
+		}
+	}
+
+	/**
 	 * Activate synthesis for a note
 	 * Sets frequency and vocal tract configuration
 	 */
@@ -224,7 +282,11 @@ export default class OutputPinkTrombone extends EventTarget {
 			}
 
 			// Update vocal tract for this note
-			this.setVocalConstriction(noteNumber)
+			if (this.#vowels) {
+				this.#shapeVowel(this.#vowels[Math.min(this.#vowelAt++, this.#vowels.length - 1)])
+			} else {
+				this.setVocalConstriction(noteNumber)
+			}
 
 			console.debug("[PINK-TROMBONE] Note on:", { noteNumber, frequency, velocity })
 		} catch (error) {

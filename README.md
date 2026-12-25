@@ -34,6 +34,15 @@ voice.noteOff(60)
 
 The `<pink-trombone>` element itself is available from `audiobus-output-pink-trombone/pink-trombone.js`.
 
+## Singing vowels
+
+`singVowels(vowels)` takes a list of IPA vowels and sings them one per note, moving the tongue to each instead of colouring the note by its pitch class. Once the list runs out, the last vowel holds. `singVowels(undefined)` goes back to colouring notes by pitch class, and nothing is saved. A lyrics source can use this to sing each syllable's vowel. The tongue positions come from the vowel marks on Pink Trombone's own tract chart, and `VOWEL_TONGUE` lists them: `i ɪ e ɛ æ a ɑ ɔ o ʊ u ʌ ə ɜ`.
+
+```ts
+voice.singVowels(["ɛ", "o", "a"])
+voice.noteOn(60, 100) // [ɛ]
+```
+
 ## Options
 
 | Option | Default | Meaning |
